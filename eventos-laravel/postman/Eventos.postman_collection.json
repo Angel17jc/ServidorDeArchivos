@@ -1,0 +1,228 @@
+{
+    "info": {
+        "name": "Solicitudes y eventos · L5 · tema 3.4",
+        "description": "Práctica IS-803 tema 3.4 (guía del Grupo 2): POST /api/solicitudes emite SolicitudCreada después del COMMIT; RegistrarAuditoria y NotificarResponsable reaccionan en colas independientes.",
+        "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+    },
+    "item": [
+        {
+            "name": "1 · Solicitud 1 (solicitud-001)",
+            "request": {
+                "method": "POST",
+                "header": [
+                    {
+                        "key": "Content-Type",
+                        "value": "application/json"
+                    },
+                    {
+                        "key": "Accept",
+                        "value": "application/json"
+                    },
+                    {
+                        "key": "X-Correlation-ID",
+                        "value": "solicitud-001"
+                    }
+                ],
+                "body": {
+                    "mode": "raw",
+                    "raw": "{\n  \"asunto\": \"Reemplazar la foto de la Camisa azul\",\n  \"detalle\": \"La foto actual del catálogo está desenfocada.\",\n  \"solicitante\": \"Angel (vendedor, datos ficticios)\"\n}",
+                    "options": {
+                        "raw": {
+                            "language": "json"
+                        }
+                    }
+                },
+                "url": {
+                    "raw": "{{base_url}}/api/solicitudes",
+                    "host": [
+                        "{{base_url}}"
+                    ],
+                    "path": [
+                        "api",
+                        "solicitudes"
+                    ]
+                },
+                "description": "Guarda la solicitud y, tras el COMMIT, emite SolicitudCreada. Esperado: 201 con el evento y sus dos reacciones en cola."
+            }
+        },
+        {
+            "name": "2 · Solicitud 2 (solicitud-002)",
+            "request": {
+                "method": "POST",
+                "header": [
+                    {
+                        "key": "Content-Type",
+                        "value": "application/json"
+                    },
+                    {
+                        "key": "Accept",
+                        "value": "application/json"
+                    },
+                    {
+                        "key": "X-Correlation-ID",
+                        "value": "solicitud-002"
+                    }
+                ],
+                "body": {
+                    "mode": "raw",
+                    "raw": "{\n  \"asunto\": \"Recuperar el comprobante del pedido PED-1002\",\n  \"detalle\": \"El cliente pide una copia del comprobante.\",\n  \"solicitante\": \"Angel (atención al cliente, datos ficticios)\"\n}",
+                    "options": {
+                        "raw": {
+                            "language": "json"
+                        }
+                    }
+                },
+                "url": {
+                    "raw": "{{base_url}}/api/solicitudes",
+                    "host": [
+                        "{{base_url}}"
+                    ],
+                    "path": [
+                        "api",
+                        "solicitudes"
+                    ]
+                },
+                "description": "Segunda solicitud con su propio correlation_id. Esperado: 201."
+            }
+        },
+        {
+            "name": "3 · Fallo antes del COMMIT (solicitud-003-fallo)",
+            "request": {
+                "method": "POST",
+                "header": [
+                    {
+                        "key": "Content-Type",
+                        "value": "application/json"
+                    },
+                    {
+                        "key": "Accept",
+                        "value": "application/json"
+                    },
+                    {
+                        "key": "X-Correlation-ID",
+                        "value": "solicitud-003-fallo"
+                    }
+                ],
+                "body": {
+                    "mode": "raw",
+                    "raw": "{\n  \"asunto\": \"Eliminar fotos antiguas del catálogo\",\n  \"solicitante\": \"Angel (datos ficticios)\",\n  \"simular_fallo\": true\n}",
+                    "options": {
+                        "raw": {
+                            "language": "json"
+                        }
+                    }
+                },
+                "url": {
+                    "raw": "{{base_url}}/api/solicitudes",
+                    "host": [
+                        "{{base_url}}"
+                    ],
+                    "path": [
+                        "api",
+                        "solicitudes"
+                    ]
+                },
+                "description": "Inserta la solicitud y llama a event(), pero falla antes del COMMIT. Esperado: 500; la transacción se revierte y el evento no se emite."
+            }
+        },
+        {
+            "name": "4 · Sin asunto → 422 (solicitud-004)",
+            "request": {
+                "method": "POST",
+                "header": [
+                    {
+                        "key": "Content-Type",
+                        "value": "application/json"
+                    },
+                    {
+                        "key": "Accept",
+                        "value": "application/json"
+                    },
+                    {
+                        "key": "X-Correlation-ID",
+                        "value": "solicitud-004"
+                    }
+                ],
+                "body": {
+                    "mode": "raw",
+                    "raw": "{\n  \"solicitante\": \"Angel (datos ficticios)\"\n}",
+                    "options": {
+                        "raw": {
+                            "language": "json"
+                        }
+                    }
+                },
+                "url": {
+                    "raw": "{{base_url}}/api/solicitudes",
+                    "host": [
+                        "{{base_url}}"
+                    ],
+                    "path": [
+                        "api",
+                        "solicitudes"
+                    ]
+                },
+                "description": "Validación: falta el asunto. Esperado: 422; no se guarda nada y no se emite ningún evento."
+            }
+        },
+        {
+            "name": "Seguimiento · Solicitud 1 con sus reacciones",
+            "request": {
+                "method": "GET",
+                "header": [
+                    {
+                        "key": "Accept",
+                        "value": "application/json"
+                    }
+                ],
+                "url": {
+                    "raw": "{{base_url}}/api/solicitudes/1",
+                    "host": [
+                        "{{base_url}}"
+                    ],
+                    "path": [
+                        "api",
+                        "solicitudes",
+                        "1"
+                    ]
+                },
+                "description": "La solicitud y el estado de sus dos reacciones."
+            }
+        },
+        {
+            "name": "Seguimiento · Por correlation_id",
+            "request": {
+                "method": "GET",
+                "header": [
+                    {
+                        "key": "Accept",
+                        "value": "application/json"
+                    }
+                ],
+                "url": {
+                    "raw": "{{base_url}}/api/solicitudes?correlation_id=solicitud-002",
+                    "host": [
+                        "{{base_url}}"
+                    ],
+                    "path": [
+                        "api",
+                        "solicitudes"
+                    ],
+                    "query": [
+                        {
+                            "key": "correlation_id",
+                            "value": "solicitud-002"
+                        }
+                    ]
+                },
+                "description": "Todas las solicitudes de una correlación con sus reacciones."
+            }
+        }
+    ],
+    "variable": [
+        {
+            "key": "base_url",
+            "value": "http://127.0.0.1:8400"
+        }
+    ]
+}

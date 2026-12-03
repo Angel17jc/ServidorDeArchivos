@@ -1,0 +1,39 @@
+# Práctica 3.4 · arquitectura de eventos. PHP 8.4 en contenedores (no hace falta PHP instalado en Windows).
+#   api             php artisan serve en http://127.0.0.1:8400 (productor: POST /api/solicitudes)
+#   auditoria       consumidor 1: php artisan queue:work --queue=auditoria       (listener RegistrarAuditoria)
+#   notificaciones  consumidor 2: php artisan queue:work --queue=notificaciones  (listener NotificarResponsable)
+# El código se monta desde esta carpeta; la base SQLite vive en el volumen «datos», compartido por los tres.
+name: eventos-l5
+
+x-php: &php
+  image: php:8.4-cli-alpine
+  working_dir: /app
+  tty: true
+  restart: "no"
+  volumes:
+    - ./:/app
+    - datos:/datos
+    - ./docker/php.ini:/usr/local/etc/php/conf.d/zz-eventos.ini:ro
+  environment:
+    DB_DATABASE: /datos/eventos.sqlite
+
+services:
+  api:
+    <<: *php
+    container_name: eventos-api
+    command: php artisan serve --host=0.0.0.0 --port=8400 --no-reload   # --no-reload: el servidor hereda DB_DATABASE
+    ports:
+      - "127.0.0.1:8400:8400"   # solo accesible desde este equipo
+
+  auditoria:
+    <<: *php
+    container_name: eventos-consumidor-auditoria
+    command: php artisan queue:work --queue=auditoria --tries=3 --sleep=1
+
+  notificaciones:
+    <<: *php
+    container_name: eventos-consumidor-notificaciones
+    command: php artisan queue:work --queue=notificaciones --tries=3 --sleep=1
+
+volumes:
+  datos:
