@@ -40,6 +40,7 @@ class SolicitudCreadaTest extends TestCase
 
         $id = $this->crear()->assertStatus(201)
             ->assertJsonPath('resultado', 'guardada')
+            ->assertJsonPath('solicitud.estado', 'pendiente')
             ->assertJsonPath('evento.nombre', 'SolicitudCreada')
             ->assertJsonPath('correlation_id', 'prueba-1')
             ->json('solicitud.id');

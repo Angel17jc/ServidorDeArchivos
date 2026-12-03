@@ -65,6 +65,7 @@ class SolicitudController extends Controller
                     'asunto' => $datos['asunto'],
                     'detalle' => $datos['detalle'] ?? null,
                     'solicitante' => $datos['solicitante'] ?? 'Backend de la tienda (L3)',
+                    'estado' => 'pendiente',
                     'correlation_id' => $cid,
                 ]);
                 $log->info("Productor: solicitud #{$solicitud->id} insertada; transacción abierta",
