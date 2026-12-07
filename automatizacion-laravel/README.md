@@ -30,6 +30,21 @@ El flujo no usa secretos: la clave de la aplicación se genera en cada ejecució
 | `test_health_identifica_la_instancia_configurada` | `instancia` sale de la configuración de la app (`config('app.instancia')`) y `host` es el nombre del equipo |
 | `test_health_no_depende_de_la_base_de_datos` | Responde 200 aunque la base de datos no exista |
 
+## Fallo controlado y corrección
+
+| Ejecución | Commit | Resultado |
+|---|---|---|
+| [#1](https://github.com/Angel17jc/ServidorDeArchivos/actions/runs/47919971819) | `d2deb59` pipeline y API | ✅ 16 pruebas, imagen verificada |
+| [#2](https://github.com/Angel17jc/ServidorDeArchivos/actions/runs/47920283884) | `4e8c8e7` fallo controlado | ❌ 1 prueba fallida, job de imagen omitido |
+| [#3](https://github.com/Angel17jc/ServidorDeArchivos/actions/runs/47920474392) | `630bf5c` corrección | ✅ 16 pruebas, imagen verificada |
+
+- **Fallo:** `HealthController` pasó a leer `env('INSTANCIA')` en lugar de `config('app.instancia')`.
+- **Prueba que lo detectó:** `Tests\Feature\HealthTest::test_health_identifica_la_instancia_configurada`
+  (`tests/Feature/HealthTest.php:23`). La prueba fija la instancia con `config(['app.instancia' => 'api-a'])`
+  y esperaba `'api-a'`, pero `env()` devolvió `'local'`, el valor del `.env`.
+- **Corrección:** volver a `config('app.instancia')`. En Laravel, `env()` solo se usa dentro de
+  `config/`; fuera de ahí se salta la configuración y, con `php artisan config:cache`, devuelve `null`.
+
 ## Ejecutar lo mismo en local
 
 Requiere PHP 8.3 o superior y Composer.
