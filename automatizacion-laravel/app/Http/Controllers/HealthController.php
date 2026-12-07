@@ -16,7 +16,7 @@ class HealthController extends Controller
     {
         return response()->json([
             'status' => 'ok',
-            'instancia' => config('app.instancia'), // variable INSTANCIA: distinta en cada docker run (-e)
+            'instancia' => env('INSTANCIA', 'sin-definir'), // FALLO CONTROLADO (4.2): lee el entorno y no la configuración
             'host' => gethostname(),                  // en Docker: el ID corto del contenedor (docker ps)
             'pid' => getmypid(),                      // PID del proceso PHP en su propio espacio de procesos
             'php' => PHP_VERSION,                     // equipo local: 8.4 · imagen php:8.3-cli: 8.3
