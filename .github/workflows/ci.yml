@@ -1,0 +1,108 @@
+# Integración continua de la API Laravel · práctica 4.2 (guía del Grupo 04, IS-803)
+# Se ejecuta con cada push y con cada pull request. La API está en automatizacion-laravel/.
+# No usa secretos: la clave de la aplicación se genera en cada ejecución y no se imprime.
+name: CI Laravel
+
+on:
+  push:
+  pull_request:
+
+# El flujo solo lee el repositorio: no publica imágenes ni escribe en GitHub
+permissions:
+  contents: read
+
+jobs:
+  # ---------------------------------------------------------------------------
+  # Job 1: dependencias, validación sintáctica y pruebas
+  # ---------------------------------------------------------------------------
+  pruebas:
+    name: Composer, sintaxis y pruebas
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: automatizacion-laravel   # la API no está en la raíz del repositorio
+
+    steps:
+      - name: Obtener el código
+        uses: actions/checkout@v7
+
+      - name: Preparar PHP 8.3
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'               # la misma versión que la imagen Docker (php:8.3-cli)
+          extensions: mbstring, pdo_sqlite
+          coverage: none
+
+      - name: Validar composer.json y composer.lock
+        run: composer validate --strict
+
+      - name: Ubicar la caché de Composer
+        id: composer-cache
+        run: echo "dir=$(composer config cache-files-dir)" >> "$GITHUB_OUTPUT"
+
+      - name: Reutilizar los paquetes descargados
+        uses: actions/cache@v6
+        with:
+          path: ${{ steps.composer-cache.outputs.dir }}
+          key: composer-${{ runner.os }}-${{ hashFiles('automatizacion-laravel/composer.lock') }}
+          restore-keys: composer-${{ runner.os }}-
+
+      - name: Instalar dependencias
+        run: composer install --no-interaction --prefer-dist --no-progress
+
+      - name: Validación sintáctica (php -l)
+        run: |
+          fallos=0
+          total=0
+          while IFS= read -r -d '' archivo; do
+            total=$((total + 1))
+            if ! salida=$(php -l "$archivo" 2>&1); then
+              echo "$salida"
+              fallos=$((fallos + 1))
+            fi
+          done < <(find app bootstrap config database routes tests -name '*.php' -print0)
+          echo "php -l: $total archivos revisados, $fallos con errores de sintaxis"
+          [ "$fallos" -eq 0 ]
+
+      - name: Preparar .env de pruebas
+        run: |
+          cp .env.example .env
+          php artisan key:generate --ansi   # clave nueva en el runner; no aparece en el registro
+
+      - name: Ejecutar pruebas
+        run: php artisan test
+
+  # ---------------------------------------------------------------------------
+  # Job 2: solo si las pruebas pasaron, construir la imagen y comprobar /api/health
+  # ---------------------------------------------------------------------------
+  imagen:
+    name: Imagen Docker y /api/health
+    needs: pruebas
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Obtener el código
+        uses: actions/checkout@v7
+
+      - name: Construir la imagen (no se publica)
+        run: docker build -t is803-api:ci automatizacion-laravel
+
+      - name: Arrancar un contenedor y consultar /api/health
+        run: |
+          # Clave de prueba creada en el runner y enmascarada por si llegara a imprimirse
+          APP_KEY="base64:$(openssl rand -base64 32)"
+          echo "::add-mask::$APP_KEY"
+          printf 'APP_KEY=%s\n' "$APP_KEY" > ci.env
+          docker run -d --name api-ci -p 8000:8000 --env-file ci.env -e INSTANCIA=ci is803-api:ci
+          for intento in $(seq 1 30); do   # hasta 30 s mientras el contenedor migra y arranca
+            if curl -fsS http://127.0.0.1:8000/api/health 2>/dev/null; then
+              echo
+              echo "El contenedor respondió en el intento $intento"
+              exit 0
+            fi
+            sleep 1
+          done
+          docker logs api-ci
+          exit 1
