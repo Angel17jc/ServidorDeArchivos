@@ -1,0 +1,133 @@
+# Entorno de cinco nodos · práctica 4.3 (guía del Grupo 05, IS-803)
+# Simula con contenedores la arquitectura física del proyecto (192.168.10.11-15):
+#   L1 proxy NGINX · L2 cliente · L3 backend Laravel · L4 PostgreSQL · L5 servidor de archivos
+# Se conserva el último octeto de cada nodo: .11 L1, .12 L2, .13 L3, .14 L4, .15 L5.
+#
+# Uso, desde esta carpeta:
+#   powershell -ExecutionPolicy Bypass -File .\generar-env.ps1   (crea .env con claves aleatorias)
+#   docker compose up -d --build
+# Las claves viven solo en .env (excluido de Git); aquí solo aparecen como ${VARIABLE}.
+name: entorno-is803
+
+services:
+  # L1 · proxy inverso: único punto de entrada, conectado a las dos redes
+  proxy:
+    image: nginx:1.31.9-alpine
+    container_name: is803-l1-proxy
+    hostname: l1-proxy
+    volumes:
+      - ./nginx/l1-proxy.conf:/etc/nginx/conf.d/default.conf:ro
+    ports:
+      - "127.0.0.1:${PROXY_PUERTO:-8080}:8080"   # el único puerto publicado en el anfitrión
+    networks:
+      red_frontal:
+        ipv4_address: 172.30.10.11
+      red_interna:
+        ipv4_address: 172.30.20.11
+    depends_on:
+      backend:
+        condition: service_healthy
+      archivos:
+        condition: service_healthy
+
+  # L2 · cliente (representa al frontend): solo está en la red frontal
+  cliente:
+    image: curlimages/curl:latest
+    container_name: is803-l2-cliente
+    hostname: l2-cliente
+    entrypoint: ["sleep", "infinity"]   # queda disponible para «docker compose exec cliente curl ...»
+    networks:
+      red_frontal:
+        ipv4_address: 172.30.10.12
+    depends_on:
+      - proxy
+
+  # L3 · backend Laravel: la imagen de las prácticas 4.1 y 4.2, ahora con pdo_pgsql
+  backend:
+    build: ..
+    image: is803-api:4.3
+    container_name: is803-l3-backend
+    hostname: l3-backend
+    environment:
+      APP_NAME: "API L3 (backend Laravel)"
+      APP_ENV: production
+      APP_DEBUG: "false"
+      APP_KEY: ${APP_KEY:?Defina APP_KEY en entorno/.env}
+      APP_URL: http://proxy:8080
+      APP_TIMEZONE: America/Guayaquil
+      INSTANCIA: L3-backend
+      LOG_CHANNEL: stderr
+      DB_CONNECTION: pgsql                 # dependencia crítica: PostgreSQL en L4
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_DATABASE: ${POSTGRES_DB:-tienda}
+      DB_USERNAME: ${POSTGRES_USER:-l3_backend}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD en entorno/.env}
+      SESSION_DRIVER: file
+      CACHE_STORE: file
+      QUEUE_CONNECTION: sync
+      SOLICITUDES_FALLO_SIMULADO: "false"
+    networks:
+      red_interna:
+        ipv4_address: 172.30.20.13
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # L4 · PostgreSQL: sin puertos publicados, solo en la red interna y solo acepta al backend
+  postgres:
+    image: postgres:17-alpine
+    container_name: is803-l4-postgres
+    hostname: l4-postgres
+    command: ["postgres", "-c", "hba_file=/etc/postgresql/pg_hba.conf"]
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-tienda}
+      POSTGRES_USER: ${POSTGRES_USER:-l3_backend}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD en entorno/.env}
+    volumes:
+      - datos_l4:/var/lib/postgresql/data
+      - ./postgres/pg_hba.conf:/etc/postgresql/pg_hba.conf:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      red_interna:
+        ipv4_address: 172.30.20.14
+
+  # L5 · servidor de archivos del proyecto (l5-file-server, Node/Express)
+  archivos:
+    build: ../../l5-file-server
+    image: is803-l5-archivos:4.3
+    container_name: is803-l5-archivos
+    hostname: l5-archivos
+    environment:
+      PORT: "8080"
+      FILES_API_KEY: ${FILES_API_KEY:?Defina FILES_API_KEY en entorno/.env}   # protege cargas y borrados
+      PUBLIC_BASE_URL: http://proxy:8080/files
+    volumes:
+      - datos_l5:/srv/storage
+    healthcheck:
+      test: ["CMD", "curl", "-fs", "http://127.0.0.1:8080/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    networks:
+      red_interna:
+        ipv4_address: 172.30.20.15
+
+volumes:
+  datos_l4:   # datos de PostgreSQL
+  datos_l5:   # archivos del servidor L5
+
+networks:
+  red_frontal:   # cliente <-> proxy
+    ipam:
+      config:
+        - subnet: 172.30.10.0/24
+  red_interna:   # proxy <-> backend <-> PostgreSQL <-> archivos, sin salida al exterior
+    internal: true
+    ipam:
+      config:
+        - subnet: 172.30.20.0/24
