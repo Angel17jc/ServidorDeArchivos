@@ -1,0 +1,145 @@
+# Entorno de observabilidad y balanceo · práctica 4.4 (guías de los Grupos 06 y 07, IS-803)
+#   L1 proxy NGINX: balancea /api/ entre dos instancias de la API (L3)
+#   L3 api-a (puerto 8001) y api-b (puerto 8002): la misma imagen, cada una con su instance_id
+#   L4 PostgreSQL: dependencia crítica que comprueba /api/ready
+# El cliente es el equipo anfitrión: http://127.0.0.1:8080
+#
+# Uso, desde esta carpeta:
+#   powershell -ExecutionPolicy Bypass -File .\generar-env.ps1   (crea .env con claves aleatorias)
+#   docker compose up -d --build
+# Las claves viven solo en .env (excluido de Git); aquí solo aparecen como ${VARIABLE}.
+name: entorno-is803-obs
+
+# Configuración común de las dos instancias de la API (la misma imagen)
+x-api: &api
+  image: is803-api:4.4
+  depends_on:
+    postgres:
+      condition: service_healthy
+
+x-api-variables: &api-variables
+  APP_NAME: "API L3 (backend Laravel)"
+  APP_ENV: production
+  APP_DEBUG: "false"
+  APP_KEY: ${APP_KEY:?Defina APP_KEY en entorno/.env}
+  APP_URL: http://127.0.0.1:8080
+  APP_TIMEZONE: America/Guayaquil
+  LOG_CHANNEL: contenedor          # registros directos a «docker compose logs» (config/logging.php)
+  LOG_LEVEL: info
+  DB_CONNECTION: pgsql             # dependencia crítica: PostgreSQL en L4
+  DB_HOST: postgres
+  DB_PORT: "5432"
+  DB_DATABASE: ${POSTGRES_DB:-tienda}
+  DB_USERNAME: ${POSTGRES_USER:-l3_backend}
+  DB_PASSWORD: ${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD en entorno/.env}
+  DB_CONNECT_TIMEOUT: "2"          # /api/ready no espera más de 2 s a la base
+  SESSION_DRIVER: file
+  CACHE_STORE: file
+  QUEUE_CONNECTION: sync
+  SOLICITUDES_FALLO_SIMULADO: "false"
+
+services:
+  # L1 · proxy y balanceador: único puerto publicado en el anfitrión
+  proxy:
+    image: nginx:1.31.9-alpine
+    container_name: is803-obs-l1-proxy
+    hostname: l1-proxy
+    environment:
+      TZ: "<-05>5"                 # hora de Ecuador (UTC-5) en el registro; la imagen no trae tzdata
+    volumes:
+      - ./nginx/l1-balanceo.conf:/etc/nginx/conf.d/default.conf:ro
+    ports:
+      - "127.0.0.1:${PROXY_PUERTO:-8080}:8080"
+    networks:
+      red_frontal:
+        ipv4_address: 172.30.10.11
+      red_interna:
+        ipv4_address: 172.30.20.11
+    depends_on:
+      api-a:
+        condition: service_healthy
+      api-b:
+        condition: service_healthy
+
+  # L3 · instancia A (puerto 8001)
+  api-a:
+    <<: *api
+    build: ..                      # solo api-a construye la imagen; api-b la reutiliza
+    container_name: is803-obs-api-a
+    hostname: l3-api-a
+    command: ["php", "artisan", "serve", "--host=0.0.0.0", "--port=8001"]
+    environment:
+      <<: *api-variables
+      INSTANCIA: api-a
+    healthcheck:
+      test: ["CMD", "php", "-r", "exit(@file_get_contents('http://127.0.0.1:8001/api/health') ? 0 : 1);"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 30s
+      start_interval: 2s
+    networks:
+      red_interna:
+        ipv4_address: 172.30.20.13
+
+  # L3 · instancia B (puerto 8002). Arranca después de A para que las migraciones no se crucen.
+  api-b:
+    <<: *api
+    pull_policy: never             # usa la imagen construida para api-a; no la busca en Docker Hub
+    container_name: is803-obs-api-b
+    hostname: l3-api-b
+    command: ["php", "artisan", "serve", "--host=0.0.0.0", "--port=8002"]
+    environment:
+      <<: *api-variables
+      INSTANCIA: api-b
+    healthcheck:
+      test: ["CMD", "php", "-r", "exit(@file_get_contents('http://127.0.0.1:8002/api/health') ? 0 : 1);"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 30s
+      start_interval: 2s
+    networks:
+      red_interna:
+        ipv4_address: 172.30.20.23
+    depends_on:
+      postgres:
+        condition: service_healthy
+      api-a:
+        condition: service_healthy
+
+  # L4 · PostgreSQL: sin puertos publicados; solo acepta a las dos instancias de la API
+  postgres:
+    image: postgres:17-alpine
+    container_name: is803-obs-l4-postgres
+    hostname: l4-postgres
+    command: ["postgres", "-c", "hba_file=/etc/postgresql/pg_hba.conf"]
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-tienda}
+      POSTGRES_USER: ${POSTGRES_USER:-l3_backend}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD en entorno/.env}
+    volumes:
+      - datos_l4:/var/lib/postgresql/data
+      - ./postgres/pg_hba.conf:/etc/postgresql/pg_hba.conf:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      red_interna:
+        ipv4_address: 172.30.20.14
+
+volumes:
+  datos_l4:   # datos de PostgreSQL
+
+networks:
+  red_frontal:   # anfitrión <-> proxy (la red interna no puede publicar puertos)
+    ipam:
+      config:
+        - subnet: 172.30.10.0/24
+  red_interna:   # proxy <-> api-a, api-b <-> PostgreSQL, sin salida al exterior
+    internal: true
+    ipam:
+      config:
+        - subnet: 172.30.20.0/24

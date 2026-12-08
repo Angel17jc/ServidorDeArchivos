@@ -1,0 +1,51 @@
+# Contexto de construcción: lo que NO se envía a «docker build» y, por tanto,
+# nunca puede terminar dentro de la imagen.
+
+# --- Secretos y credenciales --------------------------------------------------
+# .env (local) y .env.docker contienen APP_KEY; .env.example no hace falta.
+.env
+.env.*
+# Credenciales de Composer, npm y claves o certificados
+auth.json
+.npmrc
+*.pem
+*.key
+*.crt
+*.p12
+# Cachés de Laravel generadas en el equipo: config.php copia los valores del .env
+bootstrap/cache/*.php
+
+# --- Dependencias del equipo: se instalan dentro de la imagen ---------------
+vendor/
+node_modules/
+
+# --- Datos y archivos generados localmente -----------------------------------
+database/*.sqlite*
+storage/logs/*
+storage/framework/cache/data/*
+storage/framework/sessions/*
+storage/framework/testing/*
+storage/framework/views/*
+storage/app/private/*
+storage/app/public/*
+*.log
+
+# --- Lo que la API no necesita para ejecutarse -------------------------------
+.git
+.gitignore
+.gitattributes
+.editorconfig
+Dockerfile
+.dockerignore
+tests/
+phpunit.xml
+.phpunit.result.cache
+.phpunit.cache/
+docs/
+README.md
+AGENTS.md
+CLAUDE.md
+package.json
+vite.config.js
+# Entorno de cinco nodos (práctica 4.3): compose, NGINX, PostgreSQL y su .env con secretos
+entorno/
