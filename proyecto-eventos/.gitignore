@@ -1,0 +1,5 @@
+# Claves de la demostracion (las crea generar-env.ps1)
+.env
+
+# Documento PDF de entrega: se genera localmente y no se sube
+/docs/entrega/*.pdf

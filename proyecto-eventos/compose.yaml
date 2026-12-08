@@ -1,0 +1,121 @@
+# Proyecto de Aula 3.4 · arquitectura reactiva: evento archivo.almacenado
+#   L5 servidor de archivos (productor) --> RabbitMQ (exchange tienda.eventos)
+#      --> L3 módulo files (consumidor) --> L4 PostgreSQL (storage.files, catalog.product_images)
+# Se conserva el último octeto de cada nodo del proyecto: .13 L3, .14 L4, .15 L5; RabbitMQ en .20.
+#
+# Uso, desde esta carpeta:
+#   powershell -ExecutionPolicy Bypass -File .\generar-env.ps1   (crea .env con claves aleatorias)
+#   docker compose up -d --build
+# Las claves viven solo en .env (excluido de Git); aquí solo aparecen como ${VARIABLE}.
+name: proyecto-eventos
+
+services:
+  # Intermediario de mensajes
+  rabbitmq:
+    image: rabbitmq:3.9-management
+    container_name: tienda-rabbitmq
+    hostname: tienda-rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:?Defina RABBITMQ_USER en .env}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?Defina RABBITMQ_PASSWORD en .env}
+    ports:
+      - "127.0.0.1:15672:15672"     # panel web; el puerto AMQP (5672) solo existe en la red interna
+    volumes:
+      - datos_rabbitmq:/var/lib/rabbitmq   # colas y mensajes durables sobreviven a reinicios
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
+      interval: 5s
+      timeout: 10s
+      retries: 20
+      start_period: 10s
+    networks:
+      red_tienda:
+        ipv4_address: 172.30.40.20
+
+  # L4 · PostgreSQL con el schema storage del equipo (docs/db)
+  postgres:
+    image: postgres:17-alpine
+    container_name: tienda-l4-postgres
+    hostname: l4-postgres
+    environment:
+      POSTGRES_DB: tienda
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD en .env}
+      APP_BACKEND_PASSWORD: ${APP_BACKEND_PASSWORD:?Defina APP_BACKEND_PASSWORD en .env}
+    volumes:
+      - datos_l4:/var/lib/postgresql/data
+      # Se ejecutan en orden alfabético la primera vez que arranca la base
+      - ./l4/00-rol-backend.sh:/docker-entrypoint-initdb.d/00-rol-backend.sh:ro
+      - ./l4/05-base-demo.sql:/docker-entrypoint-initdb.d/05-base-demo.sql:ro
+      - ../docs/db/01-schema-storage.sql:/docker-entrypoint-initdb.d/10-schema-storage.sql:ro
+      - ../docs/db/02-relaciones-storage.sql:/docker-entrypoint-initdb.d/20-relaciones-storage.sql:ro
+      - ./l4/30-consumidor-l3.sql:/docker-entrypoint-initdb.d/30-consumidor-l3.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d tienda"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      red_tienda:
+        ipv4_address: 172.30.40.14
+
+  # L5 · servidor de archivos: productor del evento
+  l5-archivos:
+    build: ../l5-file-server
+    image: proyecto/l5-file-server:3.4-eventos
+    container_name: tienda-l5-archivos
+    hostname: l5-archivos
+    environment:
+      PORT: "8080"
+      FILES_API_KEY: ${FILES_API_KEY:?Defina FILES_API_KEY en .env}
+      PUBLIC_BASE_URL: http://127.0.0.1:8080/files
+      RABBITMQ_URL: amqp://${RABBITMQ_USER}:${RABBITMQ_PASSWORD}@rabbitmq:5672
+    ports:
+      - "127.0.0.1:8080:8080"     # la operación de carga que hace L3
+    volumes:
+      - datos_l5:/srv/storage
+    healthcheck:
+      test: ["CMD", "curl", "-fs", "http://127.0.0.1:8080/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    networks:
+      red_tienda:
+        ipv4_address: 172.30.40.15
+
+  # L3 · módulo files: consumidor del evento
+  l3-consumidor:
+    build:
+      context: .
+      dockerfile: consumidor-l3/Dockerfile
+    image: proyecto/l3-consumidor-archivos:3.4
+    container_name: tienda-l3-consumidor
+    hostname: l3-consumidor
+    init: true                    # entrega la señal de «docker compose stop» al proceso de Node
+    environment:
+      RABBITMQ_URL: amqp://${RABBITMQ_USER}:${RABBITMQ_PASSWORD}@rabbitmq:5672
+      PGHOST: postgres
+      PGDATABASE: tienda
+      PGUSER: app_backend         # rol con permisos mínimos, creado en l4/00-rol-backend.sh
+      PGPASSWORD: ${APP_BACKEND_PASSWORD}
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    networks:
+      red_tienda:
+        ipv4_address: 172.30.40.13
+
+volumes:
+  datos_rabbitmq:
+  datos_l4:
+  datos_l5:
+
+networks:
+  red_tienda:
+    ipam:
+      config:
+        - subnet: 172.30.40.0/24

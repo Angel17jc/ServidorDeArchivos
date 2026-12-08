@@ -7,6 +7,7 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
+const eventos = require('./eventos');   // Proyecto de Aula 3.4: evento archivo.almacenado
 
 const PORT = Number(process.env.PORT) || 8080;
 const HOST = process.env.HOST || '0.0.0.0'; // escuchar en todas las interfaces, no solo en localhost
@@ -88,6 +89,36 @@ function requireApiKey(req, res, next) {
 }
 
 // folder vacío = archivo en la raíz del almacenamiento (claves simples de POST /upload)
+// ---- Proyecto de Aula 3.4: datos del evento archivo.almacenado -------------------------------
+const CORRELATION_RE = /^[A-Za-z0-9._-]{1,100}$/;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const ENTIDADES = ['producto', 'pago', 'mensaje', 'usuario'];
+
+// El identificador que envía L3 (X-Correlation-ID) o uno nuevo
+function correlationIdDe(req) {
+  const cid = req.get('x-correlation-id');
+  return cid && CORRELATION_RE.test(cid) ? cid : crypto.randomUUID();
+}
+
+// Entidad del dominio a la que pertenece el archivo (opcional): campos «entidad» y «entidad_id»
+function entidadDe(req) {
+  const { entidad, entidad_id: id } = req.body || {};
+  if (!entidad && !id) return { ok: true, valor: null };
+  if (!ENTIDADES.includes(entidad) || !UUID_RE.test(id || '')) {
+    return { ok: false, error: `Entidad no válida: use entidad (${ENTIDADES.join(', ')}) y entidad_id (UUID)` };
+  }
+  return { ok: true, valor: { tipo: entidad, id: id.toLowerCase() } };
+}
+
+// Publica el evento y agrega a la respuesta los datos para seguirlo
+async function emitirAlmacenado(req, res, archivo, entidad) {
+  const cid = correlationIdDe(req);
+  const { evento, estado } = await eventos.publicar('archivo.almacenado', { ...archivo, entidad }, cid);
+  res.set('X-Correlation-ID', cid);
+  if (evento) res.set({ 'X-Event-ID': evento.event_id, 'X-Event-Status': estado });
+}
+// ----------------------------------------------------------------------------------------------
+
 function resolveKey(folder, name) {
   if (!KEY_NAME_RE.test(name)) return null;
   if (folder === undefined) return path.join(STORAGE_DIR, name);
@@ -206,9 +237,21 @@ En Docker Desktop, las conexiones que llegan desde otros equipos por el puerto p
 app.post('/upload', requireApiKey, upload.single('file'), async (req, res, next) => {
   try {
     if (!req.file) return res.status(400).json({ error: 'Falta el campo "file"' });
+    const entidad = entidadDe(req);
+    if (!entidad.ok) {
+      await fs.promises.rm(req.file.path, { force: true });
+      return res.status(400).json({ error: entidad.error });
+    }
 
     const name = crypto.randomUUID() + MIME_TYPES[req.file.mimetype];
     await fs.promises.rename(req.file.path, path.join(STORAGE_DIR, name));
+    const storedAt = new Date().toISOString();
+
+    // Proyecto de Aula 3.4: el archivo ya está en disco; se avisa al resto de la tienda
+    await emitirAlmacenado(req, res, {
+      storage_key: name, folder: null, original_name: req.file.originalname,
+      mime_type: req.file.mimetype, size_bytes: req.file.size, url: `/files/${name}`, stored_at: storedAt,
+    }, entidad.valor);
 
     res.status(201).json({
       storage_key: name,
@@ -233,9 +276,23 @@ app.post('/files', requireApiKey, upload.single('file'), async (req, res, next) 
       return res.status(400).json({ error: `Carpeta no válida. Use: ${FOLDERS.join(', ')}` });
     }
 
+    const entidad = entidadDe(req);
+    if (!entidad.ok) {
+      await fs.promises.rm(req.file.path, { force: true });
+      return res.status(400).json({ error: entidad.error });
+    }
+
     const name = crypto.randomUUID() + MIME_TYPES[req.file.mimetype];
     const storageKey = `${folder}/${name}`;
     await fs.promises.rename(req.file.path, path.join(STORAGE_DIR, folder, name));
+    const storedAt = new Date().toISOString();
+
+    // Proyecto de Aula 3.4: el archivo ya está en disco; se avisa al resto de la tienda
+    await emitirAlmacenado(req, res, {
+      storage_key: storageKey, folder, original_name: req.file.originalname,
+      mime_type: req.file.mimetype, size_bytes: req.file.size,
+      url: `${PUBLIC_BASE_URL}/${storageKey}`, stored_at: storedAt,
+    }, entidad.valor);
 
     res.status(201).json({
       storage_key: storageKey,
@@ -243,7 +300,7 @@ app.post('/files', requireApiKey, upload.single('file'), async (req, res, next) 
       original_name: req.file.originalname,
       mime_type: req.file.mimetype,
       size: req.file.size,
-      stored_at: new Date().toISOString(),
+      stored_at: storedAt,
     });
   } catch (err) {
     next(err);
@@ -280,6 +337,8 @@ app.use((err, req, res, next) => {
   console.error('[L5] Error:', err);
   res.status(err.status || 500).json({ error: err.status ? err.message : 'Error interno del servidor' });
 });
+
+eventos.iniciar(STORAGE_DIR);   // conexión con RabbitMQ (si RABBITMQ_URL está definido)
 
 app.listen(PORT, HOST, () => {
   console.log(`[L5] Servidor de archivos escuchando en http://${HOST}:${PORT}`);

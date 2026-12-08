@@ -1,0 +1,9 @@
+# Contexto de construccion del consumidor (L3): solo package.json, src y el contrato
+.env
+.env.*
+l4/
+muestras/
+*.ps1
+*.md
+compose.yaml
+consumidor-l3/node_modules/
