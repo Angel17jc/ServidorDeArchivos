@@ -12,8 +12,10 @@ const amqp = require('amqplib');
 const Ajv = require('ajv');
 const { Pool } = require('pg');
 const esquema = require('../contrato/archivo.almacenado.v1.schema.json');
+const { iniciarApi } = require('./api');
 
 const RABBITMQ_URL = process.env.RABBITMQ_URL;
+const INSTANCIA = process.env.INSTANCIA || 'l3-1';   // dos instancias de L3 comparten la misma cola
 const EXCHANGE = 'tienda.eventos';
 const CLAVE = 'archivo.almacenado';
 const COLA = 'l3.files.registrar-metadatos';
@@ -23,6 +25,7 @@ const COLA_RECHAZOS = `${COLA}.rechazados`;
 const validar = new Ajv({ allErrors: true }).compile(esquema);
 const pool = new Pool();   // PGHOST, PGDATABASE, PGUSER y PGPASSWORD llegan por variables de entorno
 let conexion = null;
+let servidorApi = null;
 let cerrando = false;
 
 const log = (mensaje) => console.log(`[L3] ${new Date().toISOString()} ${mensaje}`);
@@ -35,9 +38,9 @@ async function procesar(evento) {
 
     // Idempotencia: si el event_id ya estaba, la transacción no hace nada más
     const nuevo = await db.query(
-      `INSERT INTO storage.eventos_procesados (event_id, event_type, correlation_id)
-       VALUES ($1, $2, $3) ON CONFLICT (event_id) DO NOTHING RETURNING event_id`,
-      [evento.event_id, evento.event_type, evento.correlation_id]);
+      `INSERT INTO storage.eventos_procesados (event_id, event_type, correlation_id, procesado_por)
+       VALUES ($1, $2, $3, $4) ON CONFLICT (event_id) DO NOTHING RETURNING event_id`,
+      [evento.event_id, evento.event_type, evento.correlation_id, INSTANCIA]);
     if (nuevo.rowCount === 0) {
       await db.query('ROLLBACK');
       return { resultado: 'duplicado' };
@@ -139,7 +142,7 @@ async function iniciar() {
     await canal.bindQueue(COLA, EXCHANGE, CLAVE);
     await canal.prefetch(1);   // un evento a la vez, en orden
 
-    log(`Escuchando ${CLAVE} en la cola ${COLA}`);
+    log(`Instancia ${INSTANCIA} escuchando ${CLAVE} en la cola ${COLA}`);
     await canal.consume(COLA, (msg) => manejar(canal, msg));
   } catch (err) {
     log(`RabbitMQ no disponible (${err.code || err.message}); reintento en 5 s`);
@@ -152,6 +155,7 @@ for (const senal of ['SIGTERM', 'SIGINT']) {
   process.on(senal, async () => {
     cerrando = true;
     log('Deteniendo el consumidor');
+    servidorApi?.close();
     await conexion?.close().catch(() => {});
     await pool.end().catch(() => {});
     process.exit(0);
@@ -159,3 +163,4 @@ for (const senal of ['SIGTERM', 'SIGINT']) {
 }
 
 iniciar();
+servidorApi = iniciarApi(pool, INSTANCIA, log);

@@ -1,10 +1,10 @@
-﻿# Vuelve a publicar el último mensaje que recibió el consumidor de L3, tal cual (mismo event_id),
+﻿# Vuelve a publicar el último mensaje que recibió L3 (cualquiera de sus dos instancias), tal cual (mismo event_id),
 # para comprobar que un mensaje entregado dos veces no se procesa dos veces (idempotencia).
 # Usa la API del panel de RabbitMQ; las credenciales se leen de .env.
 # Uso, desde esta carpeta:  .\reenviar-evento.ps1
 Set-Location $PSScriptRoot
 
-$linea = docker compose logs --no-log-prefix l3-consumidor | Select-String ' Mensaje: ' | Select-Object -Last 1
+$linea = docker compose logs --no-log-prefix l3-consumidor l3-consumidor-2 | Select-String ' Mensaje: ' | Select-Object -Last 1
 if (-not $linea) { Write-Host 'El consumidor todavía no recibió ningún mensaje' -ForegroundColor Red; exit 1 }
 $contenido = ($linea.Line -split ' Mensaje: ', 2)[1].Trim()
 $evento = $contenido | ConvertFrom-Json

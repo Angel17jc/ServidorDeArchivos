@@ -1,7 +1,10 @@
 # Contexto de construccion del consumidor (L3): solo package.json, src y el contrato
 .env
 .env.*
+l1/
+l2-frontend/
 l4/
+docs/
 muestras/
 *.ps1
 *.md

@@ -18,7 +18,7 @@ SELECT storage_key, original_name, mime_type, size_bytes,
  ORDER BY created_at;
 
 \echo '== Eventos procesados por L3 (storage.eventos_procesados)'
-SELECT event_id, correlation_id,
+SELECT event_id, correlation_id, procesado_por,
        to_char(procesado_en AT TIME ZONE 'America/Guayaquil', 'YYYY-MM-DD HH24:MI:SS') AS procesado
   FROM storage.eventos_procesados
  ORDER BY procesado_en;

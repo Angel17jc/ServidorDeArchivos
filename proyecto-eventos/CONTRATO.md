@@ -19,7 +19,7 @@ un pago pasa a tener su comprobante. El evento anuncia el hecho; cada consumidor
 | Clave de enrutamiento | `archivo.almacenado` |
 | Mensaje | JSON, persistente (`delivery_mode` 2) |
 | Propiedades AMQP | `message_id` = `event_id` · `correlation_id` · `type` = `archivo.almacenado` · `app_id` = `L5` |
-| Consumidor implementado | **L3, módulo files**: cola `l3.files.registrar-metadatos` |
+| Consumidor implementado | **L3, módulo files**: cola `l3.files.registrar-metadatos`, compartida por sus dos instancias (`l3-1` y `l3-2`); RabbitMQ entrega cada mensaje a una sola |
 | Mensajes rechazados | Cola `l3.files.registrar-metadatos.rechazados` (exchange `tienda.eventos.rechazados`) |
 
 ## Campos
@@ -37,7 +37,7 @@ un pago pasa a tener su comprobante. El evento anuncia el hecho; cada consumidor
 | `data.original_name` | texto (1-255) | Nombre con el que se subió | `camisa-azul.png` |
 | `data.mime_type` | texto | `image/jpeg`, `image/png`, `image/webp` o `application/pdf` | `image/png` |
 | `data.size_bytes` | entero (1-10 485 760) | Tamaño en bytes | `6503` |
-| `data.url` | texto | Dónde se descarga el archivo | `http://…/files/products/…png` |
+| `data.url` | texto | Dónde se descarga el archivo, a través de L1 (`/files/`) | `http://127.0.0.1:8081/files/products/…png` |
 | `data.stored_at` | fecha ISO 8601, UTC | Cuándo quedó guardado en el disco de L5 | |
 | `data.entidad` | objeto o null | A qué pertenece: `{ "tipo": "producto" \| "pago" \| "mensaje" \| "usuario", "id": UUID }` | `{ "tipo": "producto", "id": "5b1d…" }` |
 
@@ -60,7 +60,7 @@ personales. El consumidor descarga el archivo por `data.url` si lo necesita.
     "original_name": "camisa-azul.png",
     "mime_type": "image/png",
     "size_bytes": 6503,
-    "url": "http://127.0.0.1:8080/files/products/d4a2a0d3-bd15-4d4d-8e6a-feaf0e45dbb1.png",
+    "url": "http://127.0.0.1:8081/files/products/d4a2a0d3-bd15-4d4d-8e6a-feaf0e45dbb1.png",
     "stored_at": "2026-12-08T03:26:18.897Z",
     "entidad": { "tipo": "producto", "id": "5b1d6a1e-3c2f-4a8e-9d4b-1f2a3b4c5d6e" }
   }

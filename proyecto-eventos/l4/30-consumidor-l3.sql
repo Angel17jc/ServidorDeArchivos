@@ -9,6 +9,7 @@ CREATE TABLE IF NOT EXISTS storage.eventos_procesados (
     event_id       uuid         PRIMARY KEY,
     event_type     varchar(60)  NOT NULL,
     correlation_id varchar(100) NOT NULL,
+    procesado_por  varchar(20)  NOT NULL,                -- instancia de L3 que lo aplicó (l3-1 o l3-2)
     procesado_en   timestamptz  NOT NULL DEFAULT now()
 );
 COMMENT ON TABLE storage.eventos_procesados IS

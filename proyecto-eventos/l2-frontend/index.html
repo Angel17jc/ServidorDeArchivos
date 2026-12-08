@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tienda en línea · catálogo</title>
+<!-- Nodo L2 · frontend del catálogo (ampliación del Proyecto de Aula 3.4).
+     Pide los productos a L3 por medio de L1 (/api/productos) y muestra la imagen principal que
+     registró el consumidor del evento archivo.almacenado. Las imágenes llegan de L5 por /files/. -->
+<style>
+  body { margin: 0; font-family: "Segoe UI", system-ui, sans-serif; background: #f4f6fa; color: #1f2937; }
+  header { background: #122d49; color: #fff; padding: 18px 32px; }
+  header h1 { margin: 0; font-size: 22px; }
+  header p { margin: 4px 0 0; color: #c7d2fe; font-size: 14px; }
+  main { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 20px; padding: 28px 32px; }
+  .producto { background: #fff; border-radius: 10px; box-shadow: 0 1px 3px rgba(0,0,0,.12); overflow: hidden; }
+  .foto { height: 165px; display: flex; align-items: center; justify-content: center; background: #eef1f6; }
+  .foto img { max-width: 100%; max-height: 165px; }
+  .sin-imagen { color: #9ca3af; font-size: 14px; border: 2px dashed #cbd5e1; border-radius: 8px; padding: 22px 18px; }
+  .datos { padding: 12px 16px 16px; }
+  .datos h2 { margin: 0 0 4px; font-size: 17px; }
+  .sku { color: #6b7280; font-size: 13px; }
+  .precio { margin-top: 8px; font-weight: 600; color: #0f766e; }
+  .estado { font-size: 12px; margin-top: 6px; }
+  .con { color: #15803d; } .sin { color: #b45309; }
+  footer { padding: 0 32px 24px; color: #6b7280; font-size: 13px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Tienda en línea · catálogo</h1>
+  <p>Frontend L2 · datos de L3 por medio de L1 · imágenes de L5</p>
+</header>
+<main id="catalogo"><p>Cargando…</p></main>
+<footer id="pie"></footer>
+<script>
+  // Se actualiza cada 3 s: la imagen aparece en cuanto L3 procesa el evento archivo.almacenado
+  async function cargar() {
+    const pie = document.getElementById('pie');
+    try {
+      const r = await fetch('/api/productos', { cache: 'no-store' });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const productos = await r.json();
+      document.getElementById('catalogo').innerHTML = productos.map((p) => `
+        <article class="producto">
+          <div class="foto">${p.imagen
+            ? `<img src="${p.imagen}" alt="${p.nombre}">`
+            : '<span class="sin-imagen">Sin imagen</span>'}</div>
+          <div class="datos">
+            <h2>${p.nombre}</h2>
+            <div class="sku">${p.sku}</div>
+            <div class="precio">$ ${p.precio.toFixed(2)}</div>
+            <div class="estado ${p.imagen ? 'con' : 'sin'}">${p.imagen ? 'Con imagen principal' : 'Pendiente de imagen'}</div>
+          </div>
+        </article>`).join('');
+      const hora = new Date().toLocaleTimeString('es-EC');
+      pie.textContent = `Actualizado a las ${hora} · respondió la instancia ${r.headers.get('X-Instance-ID')} de L3`;
+    } catch (err) {
+      pie.textContent = 'No se pudo cargar el catálogo (' + err.message + ')';
+    }
+  }
+  cargar();
+  setInterval(cargar, 3000);
+</script>
+</body>
+</html>
